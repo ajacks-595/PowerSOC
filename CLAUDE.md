@@ -589,3 +589,14 @@ test. **Rule:** deploy/restore scripts run under `tests/test_deploy_script.py`
 (stub `ssh`/`docker`, scripted outcomes); every refusal and the rollback path
 has a case.
 
+### 2026-10-30 — Keys without readings are not a reading
+During a Sunsynk logger/cloud dropout (~08:30–11:20) the realtime endpoints
+kept answering 200 with their keys present but grid `pac`, battery `power` and
+`soc` null, PV and `etoday*` frozen. The empty-response guard tested key
+presence, so `/api/live` succeeded and the dashboard showed a green "updated
+<now>" over "–" and stale totals for three hours. **Rule:** guards on upstream
+payloads test parsed values, not keys; the live panel treats `sunsynk_error`
+like a failed poll (stale chip). Tests:
+`tests/test_sunsynk.py::test_get_realtime_raises_on_null_readings`,
+`::test_get_realtime_keeps_partial_reading`.
+

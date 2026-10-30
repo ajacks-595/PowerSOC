@@ -361,9 +361,12 @@ const PowerSOC = (function () {
                     const cs = document.getElementById("c-soc");
                     if (cs) cs.textContent = Math.round(s.soc_pct) + "%";
                 }
-            } else if (panel && panel.style.display === "none") {
-                // No live data yet and never loaded -> leave hidden. If we had
-                // data before, keep showing the last values (don't blank out).
+            } else if (d.sunsynk_error) {
+                // No usable reading (upstream error / empty realtime payload).
+                // Never loaded -> the panel stays hidden. If we had data before,
+                // keep showing the last values (don't blank out) but flag them
+                // stale like a failed poll — the 200 alone isn't a fresh reading.
+                if (++liveFails >= 2) markLiveStale();
             }
             const tw = d.tariff, el = document.getElementById("live-tariff");
             if (tw && el) {

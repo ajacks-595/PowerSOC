@@ -898,8 +898,12 @@ class SunsynkClient:
         # The realtime endpoints occasionally return an empty 200 (transient /
         # rate-limit), which would look like an all-zero snapshot (incl. SoC=0).
         # Treat a missing battery SoC as "no reading" rather than emit zeros.
-        if batt.get("soc") is None and "pac" not in grid:
-            raise SunsynkError("empty realtime response (transient)")
+        # Test the VALUES, not the keys: during a logger/cloud dropout (live
+        # 2026-10-30, ~08:30-11:20) the payloads kept their keys with null
+        # readings while etoday* froze, and the UI showed "updated <now>" over
+        # "–" for grid/battery/load.
+        if num(batt, "soc") is None and num(grid, "pac") is None:
+            raise SunsynkError("empty realtime response (no grid or battery reading)")
 
         # The realtime battery endpoint reports power as +discharge / -charge —
         # the OPPOSITE of the /day series. Negate to the documented

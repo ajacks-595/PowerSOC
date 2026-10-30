@@ -391,6 +391,26 @@ def test_get_realtime_raises_on_empty(tmp_path):
         c.get_realtime()
 
 
+def test_get_realtime_raises_on_null_readings(tmp_path):
+    # Live 2026-10-30, ~08:30-11:20 (logger/cloud dropout): the payloads kept
+    # their keys but grid pac, battery power and SoC were null, PV and the
+    # etoday* counters frozen. That is no reading — raising lets /api/live
+    # report sunsynk_error and the dashboard flag the live panel stale.
+    c = _realtime_client(tmp_path, pv=246, grid_pac=None, batt_power=None,
+                         soc=None, etoday="0.1")
+    with pytest.raises(sunsynk.SunsynkError):
+        c.get_realtime()
+
+
+def test_get_realtime_keeps_partial_reading(tmp_path):
+    # A missing SoC alone is still a usable snapshot ("SoC –" in the UI); the
+    # guard above must not swallow it.
+    c = _realtime_client(tmp_path, pv=500, grid_pac=100, batt_power=None, soc=None)
+    r = c.get_realtime()
+    assert r["grid_w"] == 100 and r["grid_dir"] == "import"
+    assert r["soc_pct"] is None and r["load_w"] is None
+
+
 def test_get_indepth_handles_sparse(tmp_path):
     c = SunsynkClient(username="u", password="p", plant_id="1", inverter_sn="SN1",
                       token_cache_path=str(tmp_path / "t.json"))
