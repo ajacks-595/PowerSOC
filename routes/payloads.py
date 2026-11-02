@@ -179,19 +179,32 @@ def _live_snapshot() -> dict:
     import octopus
     settings = config.Settings.load()
     out = {"ts": datetime.now(ZoneInfo("Europe/London")).isoformat(),
-           "sunsynk": None, "sunsynk_error": None, "tariff": None}
+           "sunsynk": None, "sunsynk_error": None, "tariff": None,
+           "sunsynk_not_reporting": False, "sunsynk_last_reading": None}
 
     if settings.sunsynk_configured:
         import sunsynk
         sc = sunsynk.SunsynkClient(settings)
         try:
             out["sunsynk"] = sc.get_realtime()
+            out["sunsynk_last_reading"] = out["ts"]
             out["battery_eta"] = battery_eta_for(out["sunsynk"])
             try:
                 import power_quality
                 power_quality.record(out["sunsynk"])
             except Exception:  # noqa: BLE001 — the log must never break the live view
                 log.exception("Power-quality sample failed")
+            # When the inverter last reported, for "not reporting since HH:MM"
+            # during a logger dropout. Stored, not in memory: it must survive a
+            # restart and be the same for every gunicorn worker.
+            try:
+                config.set_text("sunsynk_last_reading", out["ts"])
+            except Exception:  # noqa: BLE001 — bookkeeping must never break the live view
+                log.exception("Recording the last Sunsynk reading failed")
+        except sunsynk.SunsynkNoReading as e:
+            out["sunsynk_error"] = str(e)
+            out["sunsynk_not_reporting"] = True
+            out["sunsynk_last_reading"] = config.get_text("sunsynk_last_reading") or None
         except sunsynk.SunsynkError as e:
             out["sunsynk_error"] = str(e)
         finally:

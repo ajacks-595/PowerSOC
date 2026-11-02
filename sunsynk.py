@@ -78,6 +78,13 @@ class SunsynkConnectionError(SunsynkError):
     exceptions (which previously escaped untyped and 500'd the API routes)."""
 
 
+class SunsynkNoReading(SunsynkError):
+    """The cloud answered but holds no instant readings: the inverter's data
+    logger isn't reaching Sunsynk (live 2026-10-30 and 2026-11-02; the cloud's
+    own /day history has the same gap) or a one-off empty 200. Not a client,
+    login or network fault."""
+
+
 class _HTTPStatusError(SunsynkError):
     def __init__(self, status: int, msg: str = "", retry_after: float | None = None):
         self.status = status
@@ -903,7 +910,8 @@ class SunsynkClient:
         # readings while etoday* froze, and the UI showed "updated <now>" over
         # "–" for grid/battery/load.
         if num(batt, "soc") is None and num(grid, "pac") is None:
-            raise SunsynkError("empty realtime response (no grid or battery reading)")
+            raise SunsynkNoReading("Sunsynk has no live reading from the inverter "
+                                   "(no grid or battery reading)")
 
         # The realtime battery endpoint reports power as +discharge / -charge —
         # the OPPOSITE of the /day series. Negate to the documented
@@ -922,9 +930,21 @@ class SunsynkClient:
         # "acRealyStatus": 1}).
         vip = grid.get("vip") or []
         grid_v = num(vip[0], "volt") if vip and isinstance(vip[0], dict) else None
+        # A down flag is only an outage when the voltage agrees. When the
+        # logger drops off, the cloud flags the inverter down but still serves
+        # the last voltage it had: 88 "outages" logged 27 Oct-2 Nov 2026, all
+        # at a normal 243-249 V, and the 2 Nov 12:17 one opened a 28-minute
+        # dropout (readings null, etoday* frozen, then jumped). A real outage
+        # reads ~0 V. A down flag over a normal voltage is unknown, not False.
         status, relay = grid.get("status"), grid.get("acRealyStatus")
-        grid_ok = (None if status is None and relay is None
-                   else status != 0 and relay != 0 and (grid_v is None or grid_v >= 100))
+        if status is None and relay is None:
+            grid_ok = None
+        elif grid_v is not None and grid_v < 100:
+            grid_ok = False
+        elif status == 0 or relay == 0:
+            grid_ok = None if grid_v is not None else False
+        else:
+            grid_ok = True
         return {
             "grid_v": grid_v,
             "grid_hz": num(grid, "fac"),

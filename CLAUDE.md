@@ -600,3 +600,16 @@ like a failed poll (stale chip). Tests:
 `tests/test_sunsynk.py::test_get_realtime_raises_on_null_readings`,
 `::test_get_realtime_keeps_partial_reading`.
 
+### 2026-11-02 — A down flag is not a grid reading
+When the Sunsynk logger drops off, the cloud flags the inverter down
+(`status`/`acRealyStatus` 0) but keeps serving the last voltage. Power quality
+logged 88 "grid outages" in six days, all at 243–249 V (a primary with alerts
+on announces each on Mattermost), and the live panel could only say "stale".
+**Rule:** an outage needs a voltage that agrees (under 100 V, or none at all);
+a down flag over a normal voltage is unknown. A dropout is its own error
+(`SunsynkNoReading`), and the live panel says "inverter not reporting since
+HH:MM" from the stored last reading. Tests:
+`tests/test_medium_features.py::test_a_down_flag_over_a_normal_voltage_is_not_an_outage`,
+`::test_a_real_outage_still_reads_as_one`,
+`tests/test_review_regressions.py::test_live_snapshot_says_when_the_inverter_stopped_reporting`.
+

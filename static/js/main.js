@@ -308,6 +308,22 @@ const PowerSOC = (function () {
         }
     }
 
+    // The cloud answered but has no reading: the inverter's data logger isn't
+    // reaching Sunsynk. Say that, and since when, rather than just "stale".
+    function markLiveNotReporting(since) {
+        const ts = document.getElementById("live-ts");
+        if (!ts) return;
+        let when = "";
+        if (since) {
+            const t = new Date(since);
+            const day = t.toDateString() === new Date().toDateString() ? ""
+                : t.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" }) + " ";
+            when = " since " + day + t.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+        }
+        ts.textContent = "⚠️ inverter not reporting to Sunsynk" + when;
+        ts.style.color = "var(--c-peak)";
+    }
+
     async function pollLive() {
         if (liveTimer) { clearTimeout(liveTimer); liveTimer = null; }
         try {
@@ -363,10 +379,18 @@ const PowerSOC = (function () {
                 }
             } else if (d.sunsynk_error) {
                 // No usable reading (upstream error / empty realtime payload).
-                // Never loaded -> the panel stays hidden. If we had data before,
-                // keep showing the last values (don't blank out) but flag them
-                // stale like a failed poll — the 200 alone isn't a fresh reading.
-                if (++liveFails >= 2) markLiveStale();
+                // If we had data before, keep showing the last values (don't
+                // blank out) but flag them stale like a failed poll — the 200
+                // alone isn't a fresh reading. Two in a row, so a one-off empty
+                // 200 doesn't flash. A logger dropout says so and shows the
+                // panel even if this page never loaded; other errors keep it
+                // hidden until the first reading.
+                if (++liveFails >= 2) {
+                    if (d.sunsynk_not_reporting) {
+                        if (panel) panel.style.display = "";
+                        markLiveNotReporting(d.sunsynk_last_reading);
+                    } else markLiveStale();
+                }
             }
             const tw = d.tariff, el = document.getElementById("live-tariff");
             if (tw && el) {

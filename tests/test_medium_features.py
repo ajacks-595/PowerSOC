@@ -205,6 +205,47 @@ def test_realtime_exposes_grid_voltage_and_state(tmp_path):
     assert rt["grid_v"] == 248.5 and rt["grid_hz"] == 50.03 and rt["grid_ok"] is True
 
 
+def _grid_rt(tmp_path, **grid):
+    import sunsynk
+    c = sunsynk.SunsynkClient(username="u", password="p", plant_id="1", inverter_sn="SN",
+                              token_cache_path=str(tmp_path / "t.json"))
+
+    def fake_get(path, params=None):
+        if "realtime/input" in path:
+            return {"data": {"pac": 100}}
+        if "/grid/" in path:
+            return {"data": {"pac": 20, "fac": 50.0, **grid}}
+        return {"data": {"power": 0, "soc": 50}}
+    c._get = fake_get
+    return c.get_realtime()
+
+
+@pytest.mark.parametrize("status, relay", [(0, 1), (1, 0), (0, 0)])
+def test_a_down_flag_over_a_normal_voltage_is_not_an_outage(tmp_path, monkeypatch,
+                                                             status, relay):
+    # Live 27 Oct-2 Nov 2026: 88 "outages", all at 243-249 V. When the logger
+    # drops off, the cloud flags the inverter down but keeps serving the last
+    # voltage; the 2 Nov 12:17 one opened a 28-minute dropout.
+    sent = []
+    monkeypatch.setattr(power_quality, "_notify", lambda text: sent.append(text))
+    rt = _grid_rt(tmp_path, status=status, acRealyStatus=relay, vip=[{"volt": "246.5"}])
+    assert rt["grid_ok"] is None and rt["grid_v"] == 246.5
+    t0 = datetime(2026, 11, 2, 12, 16, tzinfo=timezone.utc)
+    power_quality.record(_rt(), now=t0)
+    power_quality.record(rt, now=t0 + timedelta(minutes=1))
+    power_quality.record(_rt(), now=t0 + timedelta(minutes=2))
+    assert power_quality.events(days=7, now=t0 + timedelta(minutes=3)) == []
+    assert sent == []
+
+
+def test_a_real_outage_still_reads_as_one(tmp_path):
+    # In a real outage the inverter stays online on battery and reads ~0 V.
+    assert _grid_rt(tmp_path, status=0, acRealyStatus=0,
+                    vip=[{"volt": "0.0"}])["grid_ok"] is False
+    # A down flag with no voltage at all: unchanged, still an outage.
+    assert _grid_rt(tmp_path, status=1, acRealyStatus=0)["grid_ok"] is False
+
+
 def test_measured_capacity_stands_in_for_a_missing_nameplate(monkeypatch):
     monkeypatch.setattr(insights, "_today", lambda: date(2026, 10, 25))
     for d in ("2026-10-20", "2026-10-21", "2026-10-22"):

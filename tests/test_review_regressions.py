@@ -62,6 +62,39 @@ def test_api_live_degrades_on_connection_error(auth_client, monkeypatch):
     assert "network error" in data["sunsynk_error"]
 
 
+def test_live_snapshot_says_when_the_inverter_stopped_reporting(monkeypatch):
+    """A logger dropout (live 2026-11-02 12:17-12:45) is reported as such, with
+    the time of the last reading, so the live panel can say "not reporting
+    since 12:17". A network error is not a dropout."""
+    import sunsynk
+    from routes import payloads
+    monkeypatch.setattr(
+        app_module.config.Settings, "load",
+        staticmethod(lambda: SimpleNamespace(
+            sunsynk_configured=True, sunsynk_username="u",
+            sunsynk_password="p", sunsynk_plant_id="1",
+            sunsynk_inverter_sn="sn")))
+    outcomes = [{"pv_w": 2099, "grid_w": 300, "battery_w": 0, "soc_pct": 99,
+                 "grid_v": 246.5, "grid_hz": 49.9, "grid_ok": True},
+                sunsynk.SunsynkNoReading("no live reading"),
+                sunsynk.SunsynkConnectionError("network error: ConnectionError")]
+
+    def fake_realtime(self):
+        o = outcomes.pop(0)
+        if isinstance(o, Exception):
+            raise o
+        return o
+    monkeypatch.setattr(sunsynk.SunsynkClient, "get_realtime", fake_realtime)
+    good = payloads._live_snapshot()
+    assert good["sunsynk_last_reading"] == good["ts"]
+    assert good["sunsynk_not_reporting"] is False
+    quiet = payloads._live_snapshot()
+    assert quiet["sunsynk"] is None and quiet["sunsynk_not_reporting"] is True
+    assert quiet["sunsynk_last_reading"] == good["ts"]
+    down = payloads._live_snapshot()
+    assert down["sunsynk_not_reporting"] is False and "network" in down["sunsynk_error"]
+
+
 def test_sunsynk_get_wraps_connection_error(tmp_path):
     """Raw requests exceptions must not escape the client untyped."""
     import sunsynk

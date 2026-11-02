@@ -395,10 +395,12 @@ def test_get_realtime_raises_on_null_readings(tmp_path):
     # Live 2026-10-30, ~08:30-11:20 (logger/cloud dropout): the payloads kept
     # their keys but grid pac, battery power and SoC were null, PV and the
     # etoday* counters frozen. That is no reading — raising lets /api/live
-    # report sunsynk_error and the dashboard flag the live panel stale.
+    # report sunsynk_error and the dashboard flag the live panel stale. It is
+    # the dedicated type, so the panel can say "not reporting" rather than
+    # blame the network or the login.
     c = _realtime_client(tmp_path, pv=246, grid_pac=None, batt_power=None,
                          soc=None, etoday="0.1")
-    with pytest.raises(sunsynk.SunsynkError):
+    with pytest.raises(sunsynk.SunsynkNoReading):
         c.get_realtime()
 
 
