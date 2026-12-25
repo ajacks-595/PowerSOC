@@ -250,7 +250,11 @@ def compute_daily_summary(date: str, *, standing_elec_p: float | None = None,
         # Partial = fewer half-hours than the day actually has (46/48/50,
         # DST-aware) so the catch-up keeps reconciling 40-47-interval days.
         # The >=40 threshold above still decides authoritative-vs-estimate.
-        "data_partial": 1 if (elec and len(elec) < expected_intervals(date)) else 0,
+        "data_partial": 1 if (
+            (elec and len(elec) < expected_intervals(date))
+            or (standing_gas_p is not None and len(gas) < expected_intervals(date))
+            or (gas and len(gas) < expected_intervals(date))
+        ) else 0,
         "export_estimated": export_estimated,
         "import_estimated": import_estimated,
     }

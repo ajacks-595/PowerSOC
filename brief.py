@@ -308,7 +308,8 @@ def build_daily_brief(date: str, flex_rate_p: float | None = None,
     # Gas (separate — no CT estimate available). Show it whenever gas intervals
     # were collected for the day, independent of the electricity feed (which is
     # what octopus_ok tracks) — so a gas-only day still reports gas.
-    if db.intervals_for_date("gas_intervals", date):
+    gas_rows = db.intervals_for_date("gas_intervals", date)
+    if gas_rows:
         lines += [
             "**🔥 Gas**",
             f"- Used: **{_kwh(s.get('gas_kwh'))}**",
@@ -323,10 +324,11 @@ def build_daily_brief(date: str, flex_rate_p: float | None = None,
         elec_net = round(s["import_cost_pence"]
                          + (s.get("standing_elec_pence") or 0)
                          - (s.get("export_earned_pence") or 0), 2)
+    total_label = "Total inc. gas" if gas_rows else "Total (excl. gas — not yet settled)"
     lines += [
         "**📊 Day total**",
         f"- Net electricity cost: **{_money(elec_net)}** (after export credit)",
-        f"- Total inc. gas: **{_money(s.get('net_cost_pence'))}**",
+        f"- {total_label}: **{_money(s.get('net_cost_pence'))}**",
         f"- Self-sufficiency: **{_pct(s.get('self_sufficiency_pct'))}** 🌞"]
     lines += _week_context(date, s.get("net_cost_pence"))
     lines.append("")

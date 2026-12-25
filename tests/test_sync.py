@@ -59,9 +59,15 @@ def _seed_day(date="2026-05-01"):
                "export_kwh": 6.0, "rate_p_per_kwh": 4.1, "earned_pence": 6.0 * 4.1}]
     db.upsert_intervals("export_intervals", export)
 
-    # Gas: 12 kWh costing 6p/kWh.
-    gas = [{"interval_start": f"{date}T07:00:00", "interval_end": f"{date}T07:30:00",
-            "consumption_kwh": 12.0, "rate_p_per_kwh": 6.0, "cost_pence": 72.0}]
+    # Gas: 12 kWh costing 6p/kWh across a full 48 half-hour day.
+    gas = []
+    for i in range(48):
+        h, m = divmod(i * 30, 60)
+        ts = f"{date}T{h:02d}:{m:02d}:00"
+        gas.append({
+            "interval_start": ts, "interval_end": ts,
+            "consumption_kwh": 12.0 / 48, "rate_p_per_kwh": 6.0, "cost_pence": 72.0 / 48,
+        })
     db.upsert_intervals("gas_intervals", gas)
 
 
@@ -400,3 +406,19 @@ def test_run_daily_degrades_and_stores_summary(tmp_db, monkeypatch):
     assert stored["pv_kwh"] == pytest.approx(5.0)
     assert stored["standing_elec_pence"] == pytest.approx(55.0)
     assert stored["self_sufficiency_pct"] == pytest.approx(75.0)  # (1-2/8)*100
+
+
+def test_compute_daily_summary_missing_or_partial_gas_is_partial(tmp_db):
+    _seed_day("2026-05-03")
+    with db.conn() as conn:
+        conn.execute("DELETE FROM gas_intervals WHERE interval_start LIKE ?", ("2026-05-03%",))
+    s_missing = sync.compute_daily_summary("2026-05-03", standing_elec_p=55.0, standing_gas_p=32.0)
+    assert s_missing["data_partial"] == 1
+    s_no_gas_contract = sync.compute_daily_summary("2026-05-03", standing_elec_p=55.0, standing_gas_p=None)
+    assert s_no_gas_contract["data_partial"] == 0
+    # Partial gas (20 of 48) is also partial.
+    rows = [{"interval_start": f"2026-05-03T00:{i:02d}:00", "interval_end": "x",
+             "consumption_kwh": 0.1, "rate_p_per_kwh": 6.0, "cost_pence": 0.6} for i in range(20)]
+    db.upsert_intervals("gas_intervals", rows)
+    s_short = sync.compute_daily_summary("2026-05-03", standing_elec_p=55.0, standing_gas_p=32.0)
+    assert s_short["data_partial"] == 1
